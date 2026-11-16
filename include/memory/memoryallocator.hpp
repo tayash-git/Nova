@@ -58,7 +58,7 @@ namespace memoryallocator {
             static_assert(count > 0, "count must be greater than 0");
             [[assume(count > 0)]];
 
-            T* allocated_memory = allocate<T>(count);
+            T* allocated_memory = allocate<T, count>();
 
             if (!allocated_memory) [[unlikely]]
                 return nullptr;
@@ -70,7 +70,7 @@ namespace memoryallocator {
 
             // check if the allocated object is not trivially destructible
             if constexpr (!std::is_trivially_destructible_v<T>) {
-                DestructorNodeBase* node_allocated = allocate<DestructorNode<T>>(1);
+                DestructorNodeBase* node_allocated = allocate<DestructorNode<T>, 1>();
 
                 if (!node_allocated) [[unlikely]]
                     return nullptr;

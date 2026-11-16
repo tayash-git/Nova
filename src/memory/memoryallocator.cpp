@@ -40,8 +40,8 @@ namespace memoryallocator {
         free_slot(moved_allocator.free_slot),
         size(moved_allocator.size),
         capacity(moved_allocator.capacity),
-        ref_count(moved_allocator.ref_count) {
-        ++(*ref_count);
+        ref_count(std::move(moved_allocator.ref_count)) {
+        moved_allocator.memory = NULL;
     }
 
     // release all resources if there are no more references

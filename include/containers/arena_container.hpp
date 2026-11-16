@@ -6,6 +6,8 @@
 #include <functional>
 #include <malloc.h>
 #include <memory>
+#include <ranges>
+#include <span>
 #include <utility>
 
 namespace containers {
@@ -17,51 +19,63 @@ namespace containers {
 
     public:
         size_t count = 0;               // amount of elements
+
         ArenaVector()
             : allocator(std::make_unique<memoryallocator::ArenaAllocator>()),
             base(reinterpret_cast<T*>(allocator->get_pointer())) {}
-
         ArenaVector(ArenaVector&) = delete;
-
         ArenaVector(ArenaVector&& move_vector) 
             : allocator(std::move(move_vector.allocator)), base(move_vector.base), count(move_vector.count) {
-            base = nullptr;
+            move_vector.base = nullptr;
         }
 
         // copies a resource into the vector
         std::expected<uint64_t, memoryallocator::MemoryError> push_back(T& resource) noexcept {
-            auto allocated_memory = allocator->allocate<T>(1);
+            T* allocated_memory = allocator->allocate<T, 1>();
 
-            if (!allocated_memory)
-                return std::unexpected(allocated_memory.error());
+            if (allocated_memory == nullptr)
+                return std::unexpected(memoryallocator::MemoryError::BadAllocation);
 
             T* copied_object = new (allocated_memory) T(resource);
 
-            uint64_t index = reinterpret_cast<uint64_t>(allocated_memory.value()) - reinterpret_cast<uint64_t>(base);
+            uint64_t index = reinterpret_cast<uint64_t>(allocated_memory) - reinterpret_cast<uint64_t>(base);
+            count++;
+
             return index;
         }
 
         // copies a resource into the vector
         std::expected<uint64_t, memoryallocator::MemoryError> push_back(T&& resource) noexcept {
-            auto allocated_memory = allocator->allocate<T>(1);
+            T* allocated_memory = allocator->allocate<T, 1>();
 
             if (!allocated_memory)
-                return std::unexpected(allocated_memory.error());
+                return std::unexpected(memoryallocator::MemoryError::BadAllocation);
 
             T* target = new (allocated_memory) T(resource);
 
-            uint64_t index = reinterpret_cast<uint64_t>(allocated_memory.value()) - reinterpret_cast<uint64_t>(base);
+            uint64_t index = reinterpret_cast<uint64_t>(allocated_memory) - reinterpret_cast<uint64_t>(base);
+            count++;
+
             return index;
         }
 
-        // unsafe
-        std::expected<void, memoryallocator::MemoryError> insert_at_end(T* array, size_t amount) noexcept {
-            auto allocated_memory = allocator->allocate<T>(amount);
+        // inserts an array of data at the end of the container
+        template<std::ranges::contiguous_range U>
+            requires std::is_trivially_copyable_v<std::ranges::range_value_t<U>>
+        std::expected<void, memoryallocator::MemoryError> insert_at_end(U data) noexcept {
+            // get the total sizes of the elements and allocate enough memory for them then copy them into the allocated memory
+            size_t element_size = sizeof(std::ranges::range_value_t<U>);
+            size_t array_byte_count = element_size * std::ranges::size(data);
+
+            T* allocated_memory = allocator->allocate<data, array_byte_count>();
 
             if (!allocated_memory)
-                return std::unexpected(allocated_memory.error());
+                return std::unexpected(memoryallocator::MemoryError::BadAllocation);
 
-            memcpy(allocated_memory.value(), array, amount);
+            memcpy(allocated_memory, data.data(), data.size() * sizeof(T));
+            count++;
+
+            return {};
         }
 
         // --------------------------------------------------------------------------------------------------------------------------------

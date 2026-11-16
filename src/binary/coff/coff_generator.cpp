@@ -59,22 +59,25 @@ namespace coff_generator::details {
 
 namespace coff_generator {
     std::unique_ptr<containers::ArenaVector<uint8_t>> generate_coff_file(ObjectFile& obj_file) {
+        // the binary of the COFF file
         auto raw_binary_bytes = std::make_unique<containers::ArenaVector<uint8_t>>();
 
         auto file_header =                             details::generate_file_header(obj_file);
         auto section_headers =         details::generate_section_headers(obj_file);
 
         uint8_t* file_header_bytes = reinterpret_cast<uint8_t*>(&file_header);
-        uint8_t* section_headers_bytes = reinterpret_cast<uint8_t*>(section_headers.data());
+        auto file_header_span = std::span{file_header_bytes, 1};
 
-        if (auto ok = raw_binary_bytes->insert_at_end(file_header_bytes, sizeof(file_header)); !ok) [[unlikely]]
+        if (auto ok = raw_binary_bytes->insert_at_end(file_header_span); !ok) [[unlikely]]
             throw std::runtime_error("failed to allocate file header bytes to the raw binary output");
 
-        if (auto ok = raw_binary_bytes->insert_at_end(section_headers_bytes, sizeof(section_headers)); !ok) [[unlikely]]
+        if (auto ok = raw_binary_bytes->insert_at_end(section_headers); !ok) [[unlikely]]
             throw std::runtime_error("failed to allocate section headers bytes to the raw binary output");
 
         for (auto& section_struct : obj_file.sections) {
-            if (auto ok = raw_binary_bytes->insert_at_end(section_struct.data.begin(), section_struct.data.count); !ok) [[unlikely]]
+            auto section_data_span = std::span{section_struct.data.begin(), section_struct.data.count};
+
+            if (auto ok = raw_binary_bytes->insert_at_end(section_data_span); !ok) [[unlikely]]
                 throw std::runtime_error("failed to allocate machine code");
         }
 
@@ -82,6 +85,8 @@ namespace coff_generator {
         for (auto& section_struct : obj_file.sections) {
             size_t relocations_size = section_struct.relocations.count * sizeof(IMAGE_RELOCATION);
             uint8_t* relocations = reinterpret_cast<uint8_t*>(section_struct.relocations.begin());
+
+            // later i'll fix this by changing it to std::span and then fix the symbols table not existing.
 
             if (auto ok = raw_binary_bytes->insert_at_end(relocations, relocations_size); !ok) [[unlikely]]
                 throw std::runtime_error("failed to allocate relocations");
