@@ -71,7 +71,7 @@ namespace memoryallocator {
         // attempt to resize memory if there's not enough
         while (!enough_memory_for_commit(free_slot_aligned, bytes)) [[unlikely]] {
             if (auto ok = resize_memory(); !ok) [[unlikely]]
-                return nullptr;
+                return NULL;
         }
 
         free_slot = free_slot_aligned + bytes;

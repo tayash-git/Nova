@@ -45,8 +45,8 @@ namespace coff_generator::details {
             // change the pointers to the next section
             pointer_to_current_section_data +=              section.data.count;
             if (section.has_relocation) {
-                section_header.PointerToRelocations =           pointer_to_current_section_relocation;
-                section_header.NumberOfRelocations =            section.relocations.count;
+                section_header.PointerToRelocations =       pointer_to_current_section_relocation;
+                section_header.NumberOfRelocations =        section.relocations.count;
                 pointer_to_current_section_relocation +=    section.relocations.count * sizeof(IMAGE_RELOCATION);
             }
 
@@ -66,7 +66,7 @@ namespace coff_generator {
         auto section_headers =         details::generate_section_headers(obj_file);
 
         uint8_t* file_header_bytes = reinterpret_cast<uint8_t*>(&file_header);
-        auto file_header_span = std::span{file_header_bytes, 1};
+        auto file_header_span = std::span{file_header_bytes, sizeof(IMAGE_FILE_HEADER)};
 
         if (auto ok = raw_binary_bytes->insert_at_end(file_header_span); !ok) [[unlikely]]
             throw std::runtime_error("failed to allocate file header bytes to the raw binary output");
@@ -83,16 +83,19 @@ namespace coff_generator {
 
         // writing the relocations right after the sections as raw bytes
         for (auto& section_struct : obj_file.sections) {
-            size_t relocations_size = section_struct.relocations.count * sizeof(IMAGE_RELOCATION);
             uint8_t* relocations = reinterpret_cast<uint8_t*>(section_struct.relocations.begin());
+            auto relocations_span = std::span{relocations, section_struct.relocations.count * sizeof(IMAGE_RELOCATION)};
 
-            // later i'll fix this by changing it to std::span and then fix the symbols table not existing.
-
-            if (auto ok = raw_binary_bytes->insert_at_end(relocations, relocations_size); !ok) [[unlikely]]
+            if (auto ok = raw_binary_bytes->insert_at_end(relocations_span); !ok) [[unlikely]]
                 throw std::runtime_error("failed to allocate relocations");
         }
 
-        if (auto ok = raw_binary_bytes->insert_at_end(obj_file.string_table.data(), obj_file.string_table.size()); !ok) [[unlikely]]
+        auto symbols_span = std::span{obj_file.symbol_table.begin(), obj_file.symbol_table.count};
+        if (auto ok = raw_binary_bytes->insert_at_end(symbols_span); !ok)
+            throw std::runtime_error("failed to allocate symbol table");
+
+        // insert the string table after the symbols
+        if (auto ok = raw_binary_bytes->insert_at_end(obj_file.string_table); !ok) [[unlikely]]
             throw std::runtime_error("failed to allocate string table");
 
         return raw_binary_bytes;

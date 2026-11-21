@@ -31,7 +31,7 @@ namespace containers {
 
         // copies a resource into the vector
         std::expected<uint64_t, memoryallocator::MemoryError> push_back(T& resource) noexcept {
-            T* allocated_memory = allocator->allocate<T, 1>();
+            T* allocated_memory = allocator->allocate<T>(1);
 
             if (allocated_memory == nullptr)
                 return std::unexpected(memoryallocator::MemoryError::BadAllocation);
@@ -46,12 +46,12 @@ namespace containers {
 
         // copies a resource into the vector
         std::expected<uint64_t, memoryallocator::MemoryError> push_back(T&& resource) noexcept {
-            T* allocated_memory = allocator->allocate<T, 1>();
+            T* allocated_memory = allocator->allocate<T>(1);
 
             if (!allocated_memory)
                 return std::unexpected(memoryallocator::MemoryError::BadAllocation);
 
-            T* target = new (allocated_memory) T(resource);
+            T* target = new (allocated_memory) T(std::move(resource));
 
             uint64_t index = reinterpret_cast<uint64_t>(allocated_memory) - reinterpret_cast<uint64_t>(base);
             count++;
@@ -61,18 +61,18 @@ namespace containers {
 
         // inserts an array of data at the end of the container
         template<std::ranges::contiguous_range U>
-            requires std::is_trivially_copyable_v<std::ranges::range_value_t<U>>
+            requires std::is_trivially_copyable_v<std::ranges::range_value_t<U>> ||
+            std::same_as<std::remove_cvref_t<std::ranges::range_value_t<U>>, T>
         std::expected<void, memoryallocator::MemoryError> insert_at_end(U data) noexcept {
-            // get the total sizes of the elements and allocate enough memory for them then copy them into the allocated memory
             size_t element_size = sizeof(std::ranges::range_value_t<U>);
             size_t array_byte_count = element_size * std::ranges::size(data);
 
-            T* allocated_memory = allocator->allocate<data, array_byte_count>();
+            T* allocated_memory = allocator->allocate<T>(array_byte_count);
 
             if (!allocated_memory)
                 return std::unexpected(memoryallocator::MemoryError::BadAllocation);
 
-            memcpy(allocated_memory, data.data(), data.size() * sizeof(T));
+            memcpy(allocated_memory, std::ranges::data(data), std::ranges::size(data) * sizeof(T));
             count++;
 
             return {};

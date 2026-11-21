@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -37,9 +38,9 @@ namespace memoryallocator {
         ~ArenaAllocator() override;
 
         // allocates memory without constructing an object
-        template<typename T, size_t count = 1>
-        [[using gnu: malloc, hot]] T* allocate() noexcept {
-            static_assert(count > 0, "count must be greater than 0");
+        template<typename T>
+        [[using gnu: malloc, hot]] T* allocate(size_t count = 1) noexcept {
+            assert(count > 0);
             [[assume(count > 0)]];
 
             short alignment = alignof(T);
@@ -49,13 +50,13 @@ namespace memoryallocator {
             if (!allocated_memory) [[unlikely]]
                 return nullptr;
             else [[likely]]
-                return allocated_memory;
+                return reinterpret_cast<T*>(allocated_memory);
         }
 
         // allocates memory and constructs 'Count' objects (accepts constructor arguments)
-        template <typename T, size_t count = 1, typename... Args>
-        [[gnu::malloc]] T* construct_resource(Args&&... args) noexcept {
-            static_assert(count > 0, "count must be greater than 0");
+        template <typename T, typename... Args>
+        [[gnu::malloc]] T* construct_resource(size_t count = 1, Args&&... args) noexcept {
+            assert(count > 0);
             [[assume(count > 0)]];
 
             T* allocated_memory = allocate<T, count>();
