@@ -9,6 +9,7 @@
 #include <memory>
 #include <memoryapi.h>
 #include <expected>
+#include <new>
 #include <type_traits>
 #include <winnt.h>
 
@@ -21,95 +22,49 @@
 using namespace config;
 
 namespace memoryallocator {
+    template <typename T>
     class IAllocator {
-    protected:
-        virtual LPVOID  alloc(size_t bytes, short alignment) = 0;
-        virtual void    dealloc(LPVOID pointer) = 0;
-    public:
-        virtual ~IAllocator() = default;
+        protected:
+            virtual LPVOID  alloc(size_t bytes, short alignment) = 0;
+            virtual void    dealloc(LPVOID pointer) = 0;
+        public:
+            virtual ~IAllocator() = default;
     };
 
-    class ArenaAllocator : public IAllocator {
-    public:
-        ArenaAllocator();
+    template <typename T>
+    class ArenaAllocator final : public IAllocator<T> {
+        public:
+            using type_name = T;
 
-        ArenaAllocator(ArenaAllocator& copy_allocator);
-        ArenaAllocator(ArenaAllocator&& moved_allocator);
-        ~ArenaAllocator() override;
+            ArenaAllocator();
+            ArenaAllocator(const ArenaAllocator<T>& other);
+            ArenaAllocator(const ArenaAllocator<T>&& other);
 
-        // allocates memory without constructing an object
-        template<typename T>
-        [[using gnu: malloc, hot]] T* allocate(size_t count = 1) noexcept {
-            assert(count > 0);
-            [[assume(count > 0)]];
+            template <typename U>
+            ArenaAllocator(const ArenaAllocator<U>& other)
+                : memory(other.memory) {}
 
-            short alignment = alignof(T);
-            size_t byte_count = sizeof(T) * count;
-            auto allocated_memory = alloc(byte_count, alignment);
+            ~ArenaAllocator();
 
-            if (!allocated_memory) [[unlikely]]
-                return nullptr;
-            else [[likely]]
-                return reinterpret_cast<T*>(allocated_memory);
-        }
+            [[nodiscard]] [[using gnu: hot, malloc]]
+            T* allocate(size_t amount);
 
-        // allocates memory and constructs 'Count' objects (accepts constructor arguments)
-        template <typename T, typename... Args>
-        [[gnu::malloc]] T* construct_resource(size_t count = 1, Args&&... args) noexcept {
-            assert(count > 0);
-            [[assume(count > 0)]];
+            void deallocate(T* ptr, size_t);
 
-            T* allocated_memory = allocate<T, count>();
-
-            if (!allocated_memory) [[unlikely]]
-                return nullptr;
-
-            T* constructed_address = reinterpret_cast<T*>(allocated_memory);
-
-            for (auto i{0uz}; i < count; ++i)
-                new (constructed_address + i) T(std::forward<Args>(args)...);
-
-            // check if the allocated object is not trivially destructible
-            if constexpr (!std::is_trivially_destructible_v<T>) {
-                DestructorNodeBase* node_allocated = allocate<DestructorNode<T>, 1>();
-
-                if (!node_allocated) [[unlikely]]
-                    return nullptr;
-
-                DestructorNodeBase* node = new (node_allocated) DestructorNode<T>(constructed_address, count);
-                node->previous = recent_obj_node;
-
-                recent_obj_node = node;
+            template <typename U>
+            bool operator==(const ArenaAllocator<U>& other) noexcept {
+                return this->memory == other.memory;
             }
 
-            return constructed_address;
-        }
+        private:
+            void*       memory;         // the start of the pool
+            void*       position;       // the current position in the allocator
+            size_t      count;          // how many elements
+            size_t      commited;       // how many bytes have been committed
 
-        [[maybe_unused]] [[using gnu: always_inline, pure]] inline const uintptr_t get_pointer() const { return memory; }
+            std::expected<void, MemoryError> resize_memory();       // commits 2x the current committed memory
 
-    private:
-        uintptr_t memory;           // the address where the reserve starts
-        uintptr_t free_slot;        // pointer to the next free slot
-        size_t capacity;            // how many bytes fit in the current committed amount
-        size_t size;                // how many bytes were allocated
-        std::shared_ptr<int8_t> ref_count;                        // how many references to the allocator (used for destructors)
-        DestructorNodeBase* recent_obj_node = nullptr;          // most recent node holding allocated objects
-
-        [[using gnu: malloc, hot]] LPVOID alloc(size_t bytes, short alignment) noexcept override;
-
-        std::expected<void, MemoryError> resize_memory() noexcept;
-
-        [[using gnu: always_inline, pure]] bool enough_memory_for_commit(uintptr_t address, size_t size) const noexcept {        // checks if enough memory exists in the committed amount
-            return address + size < memory + capacity;
-        }
-
-        [[gnu::pure]] bool enough_memory_for_reserve() const noexcept {
-            if (capacity * 2 > ALLOCATOR_RESERVE_SIZE) [[unlikely]]
-                return false;
-            else [[likely]]
-                return true;
-        }
-
-        void dealloc(LPVOID ptr) override {}
+            bool        enough_for_commit();
+            bool        enough_for_reserve();
     };
 }
